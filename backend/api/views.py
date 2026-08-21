@@ -1,8 +1,13 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import secrets
 import uuid
+from email.utils import formataddr
 
 from bson import ObjectId
+from django.conf import settings
+from django.core.mail import send_mail
+from django.utils import timezone as django_timezone
 from mongoengine import Q
 from rest_framework.views import APIView
 
@@ -18,6 +23,8 @@ from .serializers import (
     EventSerializer,
     LoginSerializer,
     PasswordResetSerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetVerifySerializer,
     ProfileSerializer,
     RegisterSerializer,
     RegistrationSerializer,
@@ -28,6 +35,44 @@ from .serializers import (
     user_to_dict,
 )
 from .utils import fail, hash_password, ok, timestamp, verify_password
+
+
+def _utc_datetime(value):
+    """MongoDB may return legacy reset timestamps without timezone information."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _password_reset_email_html(code):
+    return f"""<!doctype html>
+<html lang=\"en\">
+  <body style=\"margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#172033;\">
+    <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"padding:32px 12px;background:#f1f5f9;\">
+      <tr><td align=\"center\">
+        <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:560px;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 8px 30px rgba(15,23,42,.10);\">
+          <tr><td style=\"padding:28px 32px;background:linear-gradient(135deg,#0f172a,#164e63);color:#ffffff;\">
+            <div style=\"font-size:22px;font-weight:700;letter-spacing:.2px;\">Carpediem SportsHub</div>
+            <div style=\"margin-top:8px;color:#bae6fd;font-size:13px;\">Secure account verification</div>
+          </td></tr>
+          <tr><td style=\"padding:34px 32px 20px;\">
+            <h1 style=\"margin:0;font-size:24px;color:#0f172a;\">Reset your password</h1>
+            <p style=\"margin:14px 0 0;line-height:1.6;color:#475569;\">Use the verification code below to create a new password for your Carpediem SportsHub account.</p>
+            <div style=\"margin:28px 0;padding:20px;text-align:center;background:#ecfeff;border:1px solid #a5f3fc;border-radius:14px;\">
+              <div style=\"font-size:12px;color:#0e7490;text-transform:uppercase;letter-spacing:2px;\">Verification code</div>
+              <div style=\"margin-top:10px;font-size:34px;font-weight:700;letter-spacing:10px;color:#0f172a;\">{code}</div>
+            </div>
+            <p style=\"margin:0;color:#64748b;font-size:14px;\">This code expires in <strong>10 minutes</strong>.</p>
+            <p style=\"margin:22px 0 0;padding-top:18px;border-top:1px solid #e2e8f0;color:#94a3b8;font-size:13px;line-height:1.5;\">If you did not request a password reset, you can safely ignore this email. Never share this code with anyone.</p>
+          </td></tr>
+          <tr><td style=\"padding:20px 32px;background:#f8fafc;color:#94a3b8;font-size:12px;text-align:center;\">© Carpediem SportsHub</td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>"""
 
 
 def create_notification(user, category, title, message, entity="", entity_id=""):
@@ -230,6 +275,73 @@ class LoginView(APIView):
             },
             "Logged in",
         )
+
+
+class PasswordResetRequestView(APIView):
+    authentication_classes = []
+    permission_classes = []
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("Validation failed", serializer.errors)
+
+        data = serializer.validated_data
+        user = User.objects(email=data["email"]).first()
+        # Keep the response generic so the endpoint cannot be used to enumerate accounts.
+        if not user or not user.is_active:
+            return ok(message="If that account exists, we sent a verification code.")
+        channel = data["channel"]
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        user.password_reset_code_hash = hash_password(code)
+        user.password_reset_expires_at = timestamp() + timedelta(minutes=10)
+        user.password_reset_channel = channel
+        user.save()
+        try:
+            send_mail(
+                "Your Carpediem SportsHub password reset code",
+                f"Your verification code is {code}. It expires in 10 minutes.",
+                formataddr((settings.DEFAULT_FROM_NAME, settings.DEFAULT_FROM_EMAIL)),
+                [user.email],
+                html_message=_password_reset_email_html(code),
+                fail_silently=False,
+            )
+            destination = user.email
+        except Exception:
+            user.password_reset_code_hash = None
+            user.password_reset_expires_at = None
+            user.password_reset_channel = None
+            user.save()
+            return fail("We could not send the verification code. Please try again later.", status=503)
+        return ok({"channel": channel, "destination": destination}, "Verification code sent")
+
+
+class PasswordResetVerifyView(APIView):
+    authentication_classes = []
+    permission_classes = []
+
+    def post(self, request):
+        serializer = PasswordResetVerifySerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("Validation failed", serializer.errors)
+        data = serializer.validated_data
+        user = User.objects(email=data["email"]).first()
+        if (
+            not user
+            or not user.password_reset_code_hash
+            or not user.password_reset_expires_at
+            or _utc_datetime(user.password_reset_expires_at) < timestamp()
+            or not verify_password(data["code"], user.password_reset_code_hash)
+        ):
+            return fail("Invalid or expired verification code.", status=400)
+        user.password_hash = hash_password(data["new_password"])
+        user.password_reset_code_hash = None
+        user.password_reset_expires_at = None
+        user.password_reset_channel = None
+        user.updated_at = timestamp()
+        user.save()
+        log_audit(user, "password_reset", "password", user.id, [user.email])
+        return ok(message="Password reset successfully. You can now sign in.")
 
 
 class RefreshView(APIView):
@@ -931,9 +1043,12 @@ class RegistrationListCreateView(APIView):
         # Registration is closed as soon as the configured deadline is reached.
         deadline = event.registration_deadline
         if deadline:
-            if deadline.tzinfo is None:
-                deadline = deadline.replace(tzinfo=timezone.utc)
-            if timestamp() >= deadline:
+            if deadline.tzinfo is None or deadline.utcoffset() is None:
+                deadline = django_timezone.make_aware(
+                    deadline,
+                    django_timezone.get_current_timezone(),
+                )
+            if timestamp() >= deadline.astimezone(timezone.utc):
                 return fail("Registration deadline has passed for this event.", status=400)
 
         # Do not allow a known opposite-gender player to be added directly to

@@ -44,6 +44,9 @@ class User(Document):
     timezone = StringField(default="Asia/Kolkata")
     created_at = DateTimeField(db_field="createdAt", default=now)
     updated_at = DateTimeField(db_field="updatedAt", default=now)
+    password_reset_code_hash = StringField(db_field="passwordResetCodeHash")
+    password_reset_expires_at = DateTimeField(db_field="passwordResetExpiresAt")
+    password_reset_channel = StringField(db_field="passwordResetChannel")
 
     def clean(self):
         """Normalize legacy MongoDB values before MongoEngine validates them."""

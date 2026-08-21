@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { motion } from "framer-motion";
-import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2, X } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useAuth } from "../../auth";
 import { getApiErrorMessage } from "../../api";
+import { api } from "../../api";
 import { ThemeSwitcher } from "../../components/theme/ThemeSwitcher";
 import { staffRoles } from "../../types";
 import { Logo } from "../../components/brand/Logo";
@@ -13,6 +14,13 @@ export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [showPass, setShowPass] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState("request");
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetChannel, setResetChannel] = useState("email");
+  const [resetCode, setResetCode] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
   const {
     register,
     handleSubmit,
@@ -29,6 +37,33 @@ export default function LoginPage() {
     } catch (err) {
       toast.error(getApiErrorMessage(err));
     }
+  }
+  async function requestReset(event) {
+    event.preventDefault();
+    setResetLoading(true);
+    try {
+      const response = await api.post("/auth/password-reset/request", { email: resetEmail, channel: resetChannel });
+      toast.success(response.data.message);
+      setResetStep("verify");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err));
+    } finally { setResetLoading(false); }
+  }
+  async function verifyReset(event) {
+    event.preventDefault();
+    setResetLoading(true);
+    try {
+      const response = await api.post("/auth/password-reset/verify", {
+        email: resetEmail, code: resetCode, new_password: resetPassword
+      });
+      toast.success(response.data.message);
+      setResetOpen(false);
+      setResetStep("request");
+      setResetCode("");
+      setResetPassword("");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err));
+    } finally { setResetLoading(false); }
   }
   return <div
   className="relative grid min-h-screen place-items-center px-5 py-16 overflow-hidden"
@@ -192,6 +227,10 @@ export default function LoginPage() {
             Remember me for 30 days
           </label>
 
+          <button type="button" className="w-full text-right text-sm text-cyan-300 hover:text-cyan-200" onClick={() => { setResetOpen(true); setResetEmail(""); }}>
+            Forgot password?
+          </button>
+
           {
     /* Submit */
   }
@@ -205,5 +244,25 @@ export default function LoginPage() {
           </button>
         </form>
       </motion.div>
+
+      {resetOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 px-5 backdrop-blur-sm">
+        <div className="glass-premium relative w-full max-w-sm rounded-[2rem] p-6">
+          <button type="button" aria-label="Close" onClick={() => setResetOpen(false)} className="absolute right-4 top-4 text-slate-400 hover:text-white"><X size={18} /></button>
+          <h2 className="text-2xl font-bold text-white">Reset your password</h2>
+          <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
+            {resetStep === "request" ? "Choose where you want to receive your 6-digit code." : "Enter the code we sent and choose a new password."}
+          </p>
+          {resetStep === "request" ? <form onSubmit={requestReset} className="mt-6 space-y-4">
+            <input className="input" type="email" placeholder="Email address" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} required />
+            <p className="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100">We will send the 6-digit code to this email address.</p>
+            <button className="btn-primary w-full" disabled={resetLoading}>{resetLoading ? <Loader2 size={17} className="animate-spin" /> : "Send verification code"}</button>
+          </form> : <form onSubmit={verifyReset} className="mt-6 space-y-4">
+            <input className="input text-center tracking-[0.4em]" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000000" value={resetCode} onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ""))} required />
+            <input className="input" type="password" minLength={8} placeholder="New password (8+ characters)" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} required />
+            <button className="btn-primary w-full" disabled={resetLoading}>{resetLoading ? <Loader2 size={17} className="animate-spin" /> : "Reset password"}</button>
+            <button type="button" className="w-full text-sm text-slate-400 hover:text-white" onClick={() => setResetStep("request")}>Choose another method</button>
+          </form>}
+        </div>
+      </div>}
     </div>;
 }

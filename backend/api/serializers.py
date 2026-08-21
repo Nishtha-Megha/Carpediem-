@@ -85,6 +85,23 @@ class PasswordResetSerializer(serializers.Serializer):
     password = serializers.CharField(min_length=8)
 
 
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    channel = serializers.ChoiceField(choices=("email",), required=False, default="email")
+
+    def validate_email(self, value):
+        return value.lower()
+
+
+class PasswordResetVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.RegexField(regex=r"^\d{6}$")
+    new_password = serializers.CharField(min_length=8, write_only=True)
+
+    def validate_email(self, value):
+        return value.lower()
+
+
 class EventSerializer(serializers.Serializer):
     id = serializers.CharField(read_only=True)
     name = serializers.CharField(max_length=180)

@@ -28,8 +28,7 @@ def hash_password(password):
 
 
 def verify_password(password, password_hash):
-    # Bypass password verification to allow any user existing in the database to log in
-    return True
+    return bool(password_hash) and check_password(password, password_hash)
 
 
 def get_object_id(value):
@@ -58,4 +57,3 @@ def custom_exception_handler(exc, context):
         traceback.print_exc()
 
     return response
-

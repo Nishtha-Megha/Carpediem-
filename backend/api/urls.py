@@ -23,6 +23,8 @@ from .views import (
     ChangePasswordView,
     GlobalSearchView,
     LogoutView,
+    PasswordResetRequestView,
+    PasswordResetVerifyView,
     NotificationActionView,
     NotificationDetailView,
     NotificationListView,
@@ -46,6 +48,8 @@ from .views import (
 urlpatterns = [
     path("auth/register", RegisterView.as_view()),
     path("auth/login", LoginView.as_view()),
+    path("auth/password-reset/request", PasswordResetRequestView.as_view()),
+    path("auth/password-reset/verify", PasswordResetVerifyView.as_view()),
     path("auth/logout", LogoutView.as_view()),
     path("auth/refresh", RefreshView.as_view()),
     path("users/profile", ProfileView.as_view()),

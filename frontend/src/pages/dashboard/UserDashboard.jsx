@@ -98,6 +98,12 @@ const formatEventDate = (value) => {
   });
 };
 
+const isRegistrationDeadlinePassed = (value) => {
+  if (!value) return false;
+  const deadline = new Date(value);
+  return !Number.isNaN(deadline.getTime()) && Date.now() >= deadline.getTime();
+};
+
 const eventDateKey = (value) => String(value || "").slice(0, 10);
 const eventTimeKey = (value) => String(value || "").trim().toLowerCase();
 
@@ -426,6 +432,10 @@ export default function UserDashboard() {
   };
 
   function openRegister(event) {
+    if (isRegistrationDeadlinePassed(event.registration_deadline)) {
+      toast.error("Registration deadline has passed for this event.");
+      return;
+    }
     if (!isProfileComplete) {
       toast.error("Please complete your profile details (Enrollment, Phone, Branch, Location, Gender) before registering for events.");
       handleOpenProfileModal();
@@ -446,6 +456,11 @@ export default function UserDashboard() {
 
   async function submitRegistration() {
     if (!regEvent) return;
+    if (isRegistrationDeadlinePassed(regEvent.registration_deadline)) {
+      toast.error("Registration deadline has passed for this event.");
+      setRegEvent(null);
+      return;
+    }
     if (!regForm.enrollment_number.trim()) {
       toast.error("Enrollment number required");
       return;
@@ -1214,6 +1229,7 @@ if (!/^\d{14}$/.test(enrollment)) {
                         `${eventDateKey(event.date)}|${eventTimeKey(event.time)}`
                       );
                       const isFull = event.available_seats <= 0;
+                      const deadlinePassed = isRegistrationDeadlinePassed(event.registration_deadline);
                       return (
                         <motion.article
                           key={event.id}
@@ -1262,6 +1278,10 @@ if (!/^\d{14}$/.test(enrollment)) {
                               ) : hasScheduleConflict ? (
                                 <span className="badge text-white/80 bg-white/10 border border-white/20 text-[10px] font-bold py-2 rounded-xl flex items-center justify-center text-center">
                                   Schedule Conflict
+                                </span>
+                              ) : deadlinePassed ? (
+                                <span className="badge text-rose-400 bg-rose-500/10 border border-rose-500/20 text-[10px] font-bold py-2 rounded-xl flex items-center justify-center text-center">
+                                  Registration Closed
                                 </span>
                               ) : isFull ? (
                                 <button className="btn-secondary text-sm py-2.5 px-3 flex items-center justify-center gap-1.5 rounded-xl font-bold text-white/80 bg-white/10 border border-white/20 hover:bg-white/15" onClick={() => openRegister(event)}>
@@ -1824,7 +1844,7 @@ if (!/^\d{14}$/.test(enrollment)) {
             <div className="border-t border-white/[0.06] pt-6 px-6 pb-6 md:px-10 md:pb-10 flex justify-end gap-3 bg-slate-950/20 rounded-b-[1.75rem]">
               <button className="btn-secondary text-sm" onClick={() => setDetailsEvent(null)}>Close</button>
 
-              {detailsEvent && !myRegisteredIds.has(detailsEvent.id) && (
+              {detailsEvent && !myRegisteredIds.has(detailsEvent.id) && !isRegistrationDeadlinePassed(detailsEvent.registration_deadline) && (
                 <>
                   {detailsEvent.event_type === "team" && (
                     <button
