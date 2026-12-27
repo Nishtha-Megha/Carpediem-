@@ -216,6 +216,11 @@ This project provides practical experience with:
 
 ---
 
+## 🌐 Live Demo
+
+🚀 **Explore CarpeDiem SportsHub:**  
+[https://carpediem-web.onrender.com](https://carpediem-web.onrender.com)
+
 ## 👩‍💻 Developer
 
 **Nishtha Megha**
